@@ -13,4 +13,4 @@ export const firebaseConfig = {
   appId: "1:919986395859:web:6bd4af50130a44fe329226"
 };
 
-export const ADMIN_EMAIL = "TU_CORREO@ejemplo.com"; // tu correo de administradora
+export const ADMIN_EMAIL = "rodandoandocaravan@gmail.com"; // tu correo de administradora
