@@ -1,0 +1,38 @@
+{
+  "id": "./",
+  "name": "RodandoAndo · Alquiler de caravanas",
+  "short_name": "RodandoAndo",
+  "description": "Alquiler de caravanas: consulta cada caravana, sus fechas libres y su precio por día, y solicita tu reserva por WhatsApp. Publica también tu propia caravana.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14333a",
+  "theme_color": "#14333a",
+  "categories": [
+    "travel",
+    "lifestyle"
+  ],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
