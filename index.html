@@ -310,8 +310,9 @@ document.addEventListener('click',e=>{
 });
 </script>
 <style>
-.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto}
-.tabs button{background:transparent;color:var(--mut);border-radius:0;border-bottom:3px solid transparent;padding:0 14px;white-space:nowrap}
+.tabs{display:flex;flex-wrap:wrap;gap:2px 4px;border-bottom:1px solid var(--line);margin:14px 0 4px}
+#uCod::placeholder,#cCod::placeholder,#kCod::placeholder{text-transform:none}
+.tabs button{background:transparent;color:var(--mut);border-radius:0;border-bottom:3px solid transparent;padding:0 10px;min-height:40px;white-space:nowrap}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--amber)}
 .est{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}
 .est.publicado{background:var(--ok)}.est.pendiente{background:color-mix(in srgb,var(--amber) 28%,var(--card))}.est.caducado{background:var(--soft);color:var(--mut);border:1px dashed var(--line)}.est.oculto,.est.bloq{background:var(--busy);color:var(--busyInk)}
@@ -445,6 +446,26 @@ const numPrecio=t=>parseFloat(String(t).replace(/[^\d,.]/g,'').replace(',','.'))
 const conRef=(l,ref)=>{const u=new URL(l);u.searchParams.set('client_reference_id',ref);if(yo&&yo.email)u.searchParams.set('prefilled_email',yo.email);return u.toString()};
 const PAGO={pendiente:'Falta el pago',enviado:'Pago enviado, pendiente de revisar',pagado:'Pagado',gratis:'Sin pago',credito:'Con pack de anuncios'};
 const ESTCOMPRA={pendiente:'Sin confirmar (no volvió de Stripe)',enviado:'Pago enviado, pendiente de revisar',pagado:'Pagada',anulada:'Anulada'};
+const esRegalo=c=>c.pack==='regalo',esCodigo=c=>c.pack==='codigo',esGratisC=c=>esRegalo(c)||esCodigo(c);
+const nAnu=(n,d)=>`${+n||0} ${+n===1?'anuncio':'anuncios'}${d?(+n===1?' destacado':' destacados'):''}`;
+let codigos=[],codSel=null;
+const normCod=t=>String(t||'').toUpperCase().replace(/\s+/g,'').replace(/[^A-Z0-9-]/g,'');
+async function canjearCodigo(texto){
+  const c=normCod(texto);if(!c)throw new Error('Escribe el código.');
+  if(c.length<3||c.length>20)throw new Error('Ese código no existe.');
+  const uid=(auth.currentUser||yo).uid,id='cd_'+c+'_'+uid;
+  if(misCompras.some(x=>x.id===id))throw new Error('Ya has usado este código.');
+  const s=await getDoc(doc(fs,'codigos',c));if(!s.exists())throw new Error('Ese código no existe. Revisa que esté bien escrito.');
+  const k=s.data(),usos=+k.usos||0;
+  if(k.activo===false||(k.max&&usos>=k.max)||(k.caduca&&Date.now()>k.caduca))throw new Error('Ese código ya no está disponible.');
+  const lote=writeBatch(fs);
+  lote.update(doc(fs,'codigos',c),{usos:usos+1});
+  lote.set(doc(fs,'compras',id),{usuario:uid,pack:'codigo',codigo:c,anuncios:+k.anuncios||0,destacado:!!k.destacado,precio:'0,00 €',estado:'pagado',creado:Date.now()});
+  try{await lote.commit()}catch(err){if(err&&err.code==='permission-denied')throw new Error('Ya has usado este código o ya no está disponible.');throw err}
+  return nAnu(k.anuncios,k.destacado);
+}
+const tituloCompra=c=>esCodigo(c)?`${nAnu(c.anuncios,c.destacado)} con el código ${c.codigo||''}`:esRegalo(c)?`${+c.anuncios||0} ${+c.anuncios===1?'anuncio':'anuncios'}${c.destacado?(+c.anuncios===1?' destacado':' destacados'):''} de regalo`:packDe(c.pack).t;
+let regaloSel=null;
 let misUsos=[],todosUsos=[];
 let misCompras=[],todasCompras=[],vistaTarifas=false,motivoTarifas='';
 function saldoDe(compras,usos){ // usos: registro permanente de anuncios gastados (no se recuperan al borrar)
@@ -694,6 +715,7 @@ function pintaAdminLogin(){
     try{await signInWithEmailAndPassword(auth,ADMIN_EMAIL,$('#lPw').value)}catch(err){$('#lErr').textContent='Contraseña incorrecta.'}});
   $('#lPw').focus();
 }
+let codReg='';
 function pintaAcceso(){
   const reg=modo==='registro';
   ai.innerHTML=cab(reg?'Crear cuenta':'Entrar')+`<p class="hint">${reg?'Crea tu cuenta gratis para reservar caravanas o para publicar la tuya en RodandoAndo.':'Entra para ver tus reservas y tus anuncios.'}</p>
@@ -702,6 +724,7 @@ function pintaAcceso(){
    <label for="uTel">Teléfono (WhatsApp)</label><input id="uTel" type="tel" autocomplete="tel" placeholder="+34 600 000 000"><p class="hint">No se muestra en la web. Se usa en tus reservas y, si publicas una caravana, para recibir las solicitudes por WhatsApp.</p>`:''}
    <label for="uMail">Correo electrónico</label><input id="uMail" type="email" autocomplete="email">
    <label for="uPw">Contraseña${reg?' (mínimo 6 caracteres)':''}</label><input id="uPw" type="password" autocomplete="${reg?'new-password':'current-password'}">
+   ${reg?`<label for="uCod">Código promocional <span style="font-weight:400">(opcional)</span></label><input id="uCod" autocomplete="off" autocapitalize="characters" placeholder="Si tienes un código, escríbelo aquí" style="text-transform:uppercase"><p class="hint">Con un código de promoción consigues anuncios gratis para publicar tus caravanas.</p>`:''}
    ${reg?'<p class="hint" style="margin-top:12px">Al crear la cuenta aceptas nuestra <a href="privacidad.html">política de privacidad</a>.</p>':''}<button type="submit" class="amber" style="margin-top:16px;width:100%">${reg?'Crear mi cuenta':'Entrar'}</button>
    <p class="err" id="uErr"></p><p class="ok" id="uOk"></p>
   </form>
@@ -711,13 +734,15 @@ function pintaAcceso(){
     const mail=$('#uMail').value.trim(),pw=$('#uPw').value;
     try{
       if(reg){
-        const nom=$('#uNom').value.trim(),tel=$('#uTel').value.trim();
+        const nom=$('#uNom').value.trim(),tel=$('#uTel').value.trim();codReg=normCod(($('#uCod')||{}).value);
         if(!nom)return E.textContent='Escribe tu nombre.';
         if(tel.replace(/\D/g,'').length<9)return E.textContent='Escribe un teléfono válido, con prefijo si no es español.';
         E.textContent='Creando cuenta…';
         const cr=await createUserWithEmailAndPassword(auth,mail,pw);
         await setDoc(doc(fs,'usuarios',cr.user.uid),{nombre:nom,telefono:tel,email:mail,creado:Date.now(),bloqueado:false});
         perfil={nombre:nom,telefono:tel,email:mail,bloqueado:false};E.textContent='';pintaAdm();
+        const cod=normCod(($('#uCod')||{}).value||codReg);codReg='';
+        if(cod){try{const r=await canjearCodigo(cod);avisoPantalla(`¡Cuenta creada! Tu código te da ${r} gratis.`)}catch(x){avisoPantalla('Cuenta creada, pero el código no se pudo usar: '+(x.message||errTxt(x))+' Puedes probar otra vez desde «Mi cuenta».')}}
       }else{E.textContent='Comprobando…';await signInWithEmailAndPassword(auth,mail,pw);E.textContent=''}
     }catch(err){E.textContent=errTxt(err)}
   });
@@ -750,7 +775,8 @@ function pintaCuenta(){
     <small><b>Cliente:</b> ${esc(x.nombre)}${can?` · cancelada${x.canceladaPor==='cliente'?' por el cliente':x.canceladaPor==='admin'?' por la administración':''}`:''}</small></span>
     <div class="acc">${puedeCancelarProp(x)?`<button type="button" class="ghost" data-cancp="${esc(x.id)}">Cancelar reserva</button>`:''}</div></div>`}).join('')||'<p class="hint">Todavía no te han hecho ninguna reserva.</p>'}`:''}
   <h3>Mis anuncios</h3>
-  ${cobra()?(()=>{const sl=saldo();return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="hint" style="margin:0">Anuncios disponibles: <b>${sl.n}</b>${sl.d||sl.cd?` · destacados: <b>${sl.d}</b>`:''}</span><button type="button" class="ghost" data-a="tarifas">Comprar anuncios</button></div>`})():''}
+  ${cobra()?(()=>{const sl=saldo();return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="hint" style="margin:0">Anuncios disponibles: <b>${sl.n}</b>${sl.d||sl.cd?` · destacados: <b>${sl.d}</b>`:''}</span><button type="button" class="ghost" data-a="tarifas">Comprar anuncios</button></div>
+  <div class="row" style="gap:8px;margin:6px 0 12px;flex-wrap:wrap"><input id="cCod" autocomplete="off" placeholder="¿Tienes un código promocional?" style="flex:1;min-width:200px;text-transform:uppercase"><button type="button" class="ghost" data-a="canjear">Usar código</button></div><p class="err" id="cErr"></p>`})():''}
   ${misCars.map(c=>filaCar(c,false)).join('')||'<p class="hint">Aún no has publicado ninguna caravana.</p>'}
   <div style="margin-top:16px"><button type="button" class="amber" data-a="nueva">+ Publicar una caravana</button></div>
   <h3>Mis datos</h3>
@@ -780,7 +806,7 @@ function filaCar(c,admin){
 function pintaAdmin(){
   const pend=todos.filter(c=>c.estado==='pendiente').length;
   let h=cab('Panel de administración',`<button class="ghost" type="button" data-a="salir">Cerrar sesión</button>`)+
-  `<div class="tabs" role="tablist"><button type="button" class="${tab==='anuncios'?'on':''}" data-tab="anuncios">Anuncios (${todos.length})${pend?` · ${pend} por aprobar`:''}</button><button type="button" class="${tab==='usuarios'?'on':''}" data-tab="usuarios">Usuarios (${usuarios.length})</button><button type="button" class="${tab==='reservas'?'on':''}" data-tab="reservas">Reservas (${todasRes.filter(r=>r.origen!=='admin').length})</button><button type="button" class="${tab==='valoraciones'?'on':''}" data-tab="valoraciones">Valoraciones (${todasVals.length})</button><button type="button" class="${tab==='pagos'?'on':''}" data-tab="pagos">Pagos${todasCompras.filter(c=>c.estado==='enviado').length?` · ${todasCompras.filter(c=>c.estado==='enviado').length} por revisar`:''}</button><button type="button" class="${tab==='ajustes'?'on':''}" data-tab="ajustes">Ajustes</button></div>`;
+  `<div class="tabs" role="tablist"><button type="button" class="${tab==='anuncios'?'on':''}" data-tab="anuncios">Anuncios (${todos.length})${pend?` · ${pend} por aprobar`:''}</button><button type="button" class="${tab==='usuarios'?'on':''}" data-tab="usuarios">Usuarios (${usuarios.length})</button><button type="button" class="${tab==='reservas'?'on':''}" data-tab="reservas">Reservas (${todasRes.filter(r=>r.origen!=='admin').length})</button><button type="button" class="${tab==='valoraciones'?'on':''}" data-tab="valoraciones">Valoraciones (${todasVals.length})</button><button type="button" class="${tab==='pagos'?'on':''}" data-tab="pagos">Pagos${todasCompras.filter(c=>c.estado==='enviado').length?` · ${todasCompras.filter(c=>c.estado==='enviado').length} por revisar`:''}</button><button type="button" class="${tab==='codigos'?'on':''}" data-tab="codigos">Códigos (${codigos.length})</button><button type="button" class="${tab==='ajustes'?'on':''}" data-tab="ajustes">Ajustes</button></div>`;
   if(tab==='anuncios'){
     let l=todos.slice().sort((a,b)=>(a.estado==='pendiente'?0:1)-(b.estado==='pendiente'?0:1)||(b.orden||0)-(a.orden||0));
     if(filtro!=='todos')l=l.filter(c=>(c.estado||'pendiente')===filtro);
@@ -789,9 +815,10 @@ function pintaAdmin(){
     h+=(l.map(c=>filaCar(c,true)).join('')||'<p class="hint">No hay anuncios aquí.</p>')+`<div style="margin-top:16px"><button type="button" class="amber" data-a="nueva">+ Añadir caravana propia</button></div><p class="err" id="aErr"></p>`;
   }else if(tab==='usuarios'){
     const l=usuarios.slice().sort((a,b)=>(b.creado||0)-(a.creado||0));
-    h+=l.map(u=>{const n=todos.filter(c=>c.propietario===u.id).length;return `<div class="li"><span><b>${esc(u.nombre||'Sin nombre')}</b> ${u.eliminado?'<span class="est bloq">De baja</span>':u.bloqueado?'<span class="est bloq">Bloqueado</span>':''}<br><small>${esc(u.email)} · Tel. ${esc(u.telefono)}<br>Alta: ${u.creado?new Date(u.creado).toLocaleDateString('es-ES'):'-'} · ${n} ${n===1?'anuncio':'anuncios'}</small></span>
-    <div class="acc"><button type="button" class="ghost" data-verusu="${esc(u.id)}">Ver anuncios</button>${u.eliminado?'':`<button type="button" class="ghost" data-bloq="${esc(u.id)}">${u.bloqueado?'Desbloquear':'Bloquear'}</button><button type="button" class="del" data-baja="${esc(u.id)}">Dar de baja</button>`}</div></div>`}).join('')||'<p class="hint">Todavía no se ha registrado nadie.</p>';
-    h+=`<p class="hint" style="margin-top:14px">«Bloquear» oculta sus anuncios publicados y le impide crear o cambiar anuncios. «Dar de baja» además borra todos sus anuncios.</p><p class="err" id="aErr"></p>`;
+    h+=l.map(u=>{const n=todos.filter(c=>c.propietario===u.id).length,sl=saldoDe(todasCompras.filter(x=>x.usuario===u.id),todosUsos.filter(x=>x.usuario===u.id));return `<div class="li" style="flex-wrap:wrap"><span><b>${esc(u.nombre||'Sin nombre')}</b> ${u.eliminado?'<span class="est bloq">De baja</span>':u.bloqueado?'<span class="est bloq">Bloqueado</span>':''}<br><small>${esc(u.email)} · Tel. ${esc(u.telefono)}<br>Alta: ${u.creado?new Date(u.creado).toLocaleDateString('es-ES'):'-'} · ${n} ${n===1?'anuncio':'anuncios'}<br>Anuncios disponibles: <b>${sl.n}</b> ${sl.n===1?'normal':'normales'} · <b>${sl.d}</b> ${sl.d===1?'destacado':'destacados'}</small></span>
+    <div class="acc"><button type="button" class="ghost" data-verusu="${esc(u.id)}">Ver anuncios</button>${u.eliminado?'':`<button type="button" class="amber" data-regalo="${esc(u.id)}">Regalar anuncios</button><button type="button" class="ghost" data-bloq="${esc(u.id)}">${u.bloqueado?'Desbloquear':'Bloquear'}</button><button type="button" class="del" data-baja="${esc(u.id)}">Dar de baja</button>`}</div>
+    ${regaloSel===u.id?`<div class="regalo" style="flex-basis:100%;margin-top:10px;padding:12px;border:1px dashed var(--line,#ccc);border-radius:10px"><b>Regalar anuncios a ${esc(u.nombre||u.email||'este usuario')}</b><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><label>Cantidad <input id="rgN" type="number" min="1" max="50" value="1" style="width:80px"></label><label>Tipo <select id="rgT"><option value="n">Anuncios normales</option><option value="d">Anuncios destacados</option></select></label><input id="rgM" type="text" maxlength="120" placeholder="Motivo (solo lo ves tú): p. ej. pago no aplicado, agradecimiento…" style="flex:1;min-width:220px"></div><div class="row" style="margin-top:8px;gap:8px"><button type="button" class="amber" data-darreg="${esc(u.id)}">Dar anuncios</button><button type="button" class="ghost" data-a="noregalo">Cancelar</button></div></div>`:''}</div>`}).join('')||'<p class="hint">Todavía no se ha registrado nadie.</p>';
+    h+=`<p class="hint" style="margin-top:14px">«Bloquear» oculta sus anuncios publicados y le impide crear o cambiar anuncios. «Dar de baja» además borra todos sus anuncios. «Regalar anuncios» le suma anuncios gratis al momento (por ejemplo, si pagó y no se le aplicó el pack, o como agradecimiento); quedan apuntados en la pestaña «Pagos».</p><p class="err" id="aErr"></p>`;
   }else if(tab==='reservas'){
     marcaVistos();
     const ahora=Date.now(),mes=new Date(hoy.getFullYear(),hoy.getMonth(),1).getTime();
@@ -814,14 +841,37 @@ function pintaAdmin(){
       <small>Hecha el ${r.creado?esc(new Date(r.creado).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})):'-'}</small></span>
       <div class="acc">${e==='cancelada'?'':`<button type="button" class="ghost" data-delresA="${esc(r.id)}">Cancelar reserva</button>`}</div></div>`}).join('')||'<p class="hint">No hay reservas aquí.</p>'}
     <p class="err" id="aErr"></p>`;
+  }else if(tab==='codigos'){
+    const usados=k=>todasCompras.filter(c=>esCodigo(c)&&c.codigo===k.id&&c.estado==='pagado');
+    const nomU=uid=>{const u=usuarios.find(x=>x.id===uid)||{};return u.nombre||u.email||'Usuario'};
+    h+=`<p class="hint" style="margin-top:14px">Crea un código y compártelo (redes, WhatsApp, cartel…). Quien lo escriba al registrarse, o después en «Mi cuenta», recibe gratis los anuncios que elijas. Cada persona solo puede usar cada código una vez.</p>
+    <div class="regalo" style="padding:14px;border:1px dashed var(--line,#ccc);border-radius:10px;margin:10px 0 18px"><b>Nuevo código</b>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">
+     <label style="flex:1;min-width:180px">Código<input id="kCod" maxlength="20" placeholder="p. ej. LANZAMIENTO" style="text-transform:uppercase"></label>
+     <button type="button" class="ghost" data-a="gencod">Inventar uno</button>
+     <label>Anuncios gratis<select id="kN">${[1,2,3,4,5,6,7,8,9,10].map(i=>`<option value="${i}">${i}</option>`).join('')}</select></label>
+     <label>Tipo<select id="kT"><option value="n">Normales</option><option value="d">Destacados</option></select></label>
+    </div>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">
+     <label>Máximo de personas <small>(vacío = sin límite)</small><input id="kMax" type="number" min="1" placeholder="Sin límite" style="width:150px"></label>
+     <label>Válido hasta <small>(opcional)</small><input id="kCad" type="date"></label>
+     <button type="button" class="amber" data-a="crearcod">Crear código</button>
+    </div></div>
+    ${codigos.slice().sort((a,b)=>(b.creado||0)-(a.creado||0)).map(k=>{const u=usados(k),cad=k.caduca&&Date.now()>k.caduca,lleno=k.max&&(+k.usos||0)>=k.max;
+      const est=k.activo===false?'<span class="est oculto">Pausado</span>':cad?'<span class="est oculto">Caducado</span>':lleno?'<span class="est oculto">Agotado</span>':'<span class="est publicado">Activo</span>';
+      return `<div class="li" style="flex-wrap:wrap"><span><b style="font-size:1.1em;letter-spacing:.04em">${esc(k.id)}</b> ${est}<br>
+      <small>${esc(nAnu(k.anuncios,k.destacado))} gratis · Usado por <b>${+k.usos||0}</b>${k.max?` de ${k.max}`:''} ${(+k.usos||0)===1?'persona':'personas'}${k.caduca?` · Válido hasta el ${esc(new Date(k.caduca).toLocaleDateString('es-ES'))}`:''}</small>
+      ${codSel===k.id?`<br><small>${u.length?u.map(c=>`${esc(nomU(c.usuario))} (${c.creado?esc(new Date(c.creado).toLocaleDateString('es-ES')):''})`).join(' · '):'Nadie lo ha usado todavía.'}</small>`:''}</span>
+      <div class="acc"><button type="button" class="ghost" data-verc="${esc(k.id)}">${codSel===k.id?'Ocultar quién':'Ver quién lo usó'}</button><button type="button" class="ghost" data-pausc="${esc(k.id)}">${k.activo===false?'Activar':'Pausar'}</button><button type="button" class="del" data-delc="${esc(k.id)}">Borrar</button></div></div>`}).join('')||'<p class="hint">Todavía no has creado ningún código.</p>'}
+    <p class="hint">«Pausar» impide que se use a partir de ahora; quien ya lo usó conserva sus anuncios. «Borrar» elimina el código (los anuncios ya dados se mantienen).</p><p class="err" id="aErr"></p>`;
   }else if(tab==='pagos'){
-    const pag=todasCompras.filter(c=>c.estado==='pagado'),fx=n=>n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+    const pag=todasCompras.filter(c=>c.estado==='pagado'&&!esGratisC(c)),regs=todasCompras.filter(c=>c.estado==='pagado'&&esRegalo(c)),cods=todasCompras.filter(c=>c.estado==='pagado'&&esCodigo(c)),fx=n=>n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
     const usu=uid=>usuarios.find(u=>u.id===uid)||{};
-    h+=`<div class="chips" style="margin:14px 0 4px"><span class="chip">Ingresos confirmados: <b>${fx(pag.reduce((t,c)=>t+numPrecio(c.precio),0))}</b></span><span class="chip"><b>${pag.length}</b> packs pagados</span><span class="chip"><b>${todasCompras.filter(c=>c.estado==='enviado').length}</b> por revisar</span></div>
+    h+=`<div class="chips" style="margin:14px 0 4px"><span class="chip">Ingresos confirmados: <b>${fx(pag.reduce((t,c)=>t+numPrecio(c.precio),0))}</b></span><span class="chip"><b>${pag.length}</b> packs pagados</span><span class="chip"><b>${regs.reduce((t,c)=>t+(+c.anuncios||0),0)}</b> anuncios regalados</span><span class="chip"><b>${cods.reduce((t,c)=>t+(+c.anuncios||0),0)}</b> anuncios con códigos</span><span class="chip"><b>${todasCompras.filter(c=>c.estado==='enviado').length}</b> por revisar</span></div>
     <p class="hint">Cada compra tiene una «Ref.». En Stripe → Pagos, abre el pago y busca esa referencia (ID de referencia del cliente). Si coincide y el importe es correcto, pulsa «Marcar como pagado» y el usuario tendrá sus anuncios disponibles.</p>
-    ${todasCompras.slice().sort((a,b)=>(a.estado==='enviado'?0:1)-(b.estado==='enviado'?0:1)||(b.creado||0)-(a.creado||0)).map(c=>`<div class="li"><span><b>${esc(packDe(c.pack).t)}</b> · ${esc(c.precio)} <span class="est pago-${esc(c.estado)}">${ESTCOMPRA[c.estado]||esc(c.estado)}</span><br>
-    <small>${esc(usu(c.usuario).nombre||'Usuario')} · ${esc(usu(c.usuario).email||'')}<br>${c.creado?esc(new Date(c.creado).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})):''} · Ref.: <b>${esc(c.id)}</b></small></span>
-    <div class="acc">${c.estado==='pendiente'||c.estado==='enviado'?`<button type="button" class="amber" data-cpag="${esc(c.id)}">Marcar como pagado</button><button type="button" class="ghost" data-canu="${esc(c.id)}">Anular</button>`:''}</div></div>`).join('')||'<p class="hint">Todavía no hay compras.</p>'}<p class="err" id="aErr"></p>`;
+    ${todasCompras.slice().sort((a,b)=>(a.estado==='enviado'?0:1)-(b.estado==='enviado'?0:1)||(b.creado||0)-(a.creado||0)).map(c=>`<div class="li"><span><b>${esc(tituloCompra(c))}</b>${esGratisC(c)?'':` · ${esc(c.precio)}`} <span class="est pago-${esc(c.estado)}">${esRegalo(c)&&c.estado==='pagado'?'Regalo':esCodigo(c)&&c.estado==='pagado'?'Código':ESTCOMPRA[c.estado]||esc(c.estado)}</span><br>
+    <small>${esc(usu(c.usuario).nombre||'Usuario')} · ${esc(usu(c.usuario).email||'')}${esRegalo(c)&&c.motivo?`<br>Motivo: ${esc(c.motivo)}`:''}<br>${c.creado?esc(new Date(c.creado).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})):''} · Ref.: <b>${esc(c.id)}</b></small></span>
+    <div class="acc">${c.estado==='pendiente'||c.estado==='enviado'?`<button type="button" class="amber" data-cpag="${esc(c.id)}">Marcar como pagado</button><button type="button" class="ghost" data-canu="${esc(c.id)}">Anular</button>`:esGratisC(c)&&c.estado==='pagado'?`<button type="button" class="ghost" data-canu="${esc(c.id)}">${esCodigo(c)?'Quitar anuncios':'Quitar regalo'}</button>`:c.estado==='anulada'&&!esGratisC(c)?`<button type="button" class="ghost" data-cpag="${esc(c.id)}">Marcar como pagado</button>`:''}</div></div>`).join('')||'<p class="hint">Todavía no hay compras.</p>'}<p class="err" id="aErr"></p>`;
   }else if(tab==='valoraciones'){
     const nomCar=id=>(todos.find(c=>c.id===id)||{}).nombre||'Caravana eliminada';
     const rk=todos.map(c=>({c,r:stats(c.id,todasVals)})).filter(x=>x.r).sort((a,b)=>b.r.m-a.r.m||b.r.n-a.r.n);
@@ -892,7 +942,7 @@ function pintaTarifas(){
   <p class="hint">Elige cuántos anuncios quieres publicar. Los anuncios que compras se quedan en tu cuenta y los usas cuando quieras. Cada anuncio dura como máximo 60 días desde que se publica (y caduca antes si pasa 30 días sin cambios). Al caducar queda inactivo y puedes reactivarlo gastando otro anuncio, sin volver a rellenarlo. Si lo borras, el anuncio gastado no se recupera. Ahora tienes disponibles: <b>${sl.n}</b>${sl.d||sl.cd?` y <b>${sl.d}</b> destacados`:''}.</p>
   <div class="packs">${PACKS.filter(p=>linkPack(p.k)).map(p=>{const pr=precioPack(p.k);return `<div class="pack ${p.d?'top':''}">${p.d?'<span class="cinta">Máxima visibilidad</span>':''}<h3>${p.t}</h3><div class="pp">${esc(pr)}</div><small>${fx(numPrecio(pr)/p.n)} € por anuncio</small>${p.d?'<p>Tus anuncios salen en primera fila, con la etiqueta «Destacado».</p>':''}<button type="button" class="amber" data-pack="${p.k}" style="margin-top:6px">Comprar</button></div>`}).join('')}</div>
   <p class="hint">El pago se hace con Stripe (tarjeta, Apple Pay o Google Pay). En cuanto comprobemos el pago, tendrás los anuncios disponibles.</p><p class="err" id="tMsg"></p>
-  ${misCompras.some(c=>c.estado==='pagado')?`<h3>Mis compras</h3>${misCompras.filter(c=>c.estado==='pagado').sort((a,b)=>(b.creado||0)-(a.creado||0)).map(c=>`<div class="li"><span><b>${esc(packDe(c.pack).t)}</b> · ${esc(c.precio)} <span class="est pago-pagado">Pagada</span><br><small>${c.creado?esc(new Date(c.creado).toLocaleDateString('es-ES')):''}</small></span></div>`).join('')}`:''}`;
+  ${misCompras.some(c=>c.estado==='pagado')?`<h3>Mis compras</h3>${misCompras.filter(c=>c.estado==='pagado').sort((a,b)=>(b.creado||0)-(a.creado||0)).map(c=>`<div class="li"><span><b>${esc(tituloCompra(c))}</b>${esGratisC(c)?'':` · ${esc(c.precio)}`} <span class="est pago-pagado">${esRegalo(c)?'Regalo':esCodigo(c)?'Código':'Pagada'}</span><br><small>${c.creado?esc(new Date(c.creado).toLocaleDateString('es-ES')):''}</small></span></div>`).join('')}`:''}`;
 }
 function pintaEditor(){
   const c=ed,oc=new Set(c.ocupados);
@@ -948,8 +998,17 @@ ai.addEventListener('click',async e=>{
   if(D.dest){destSel=D.dest;pintaAdm();return}
   if(D.destdias!==undefined){const d=+D.destdias;destSel=null;await updateDoc(doc(fs,'caravanas',D.id),{destacado:true,destacadoHasta:d?Date.now()+d*864e5:deleteField()});pintaAdm();return}
   if(D.undest){const c=todos.find(x=>x.id===D.undest);if(c)await updateDoc(doc(fs,'caravanas',c.id),{destacado:false,destacadoHasta:deleteField()});return}
+  if(D.verc){codSel=codSel===D.verc?null:D.verc;pintaAdm();return}
+  if(D.pausc){const k=codigos.find(x=>x.id===D.pausc);if(k)await updateDoc(doc(fs,'codigos',k.id),{activo:k.activo===false});return}
+  if(D.delc){if(D.ok!=='1'){D.ok='1';t.textContent='Pulsa otra vez para borrar';return}await deleteDoc(doc(fs,'codigos',D.delc));return}
+  if(D.regalo){regaloSel=regaloSel===D.regalo?null:D.regalo;pintaAdm();return}
+  if(D.darreg){const n=Math.round(+($('#rgN')||{}).value||0),dest=(($('#rgT')||{}).value)==='d',mot=String(($('#rgM')||{}).value||'').trim().slice(0,120),E=$('#aErr');
+    if(!(n>=1&&n<=50)){if(E)E.textContent='Pon una cantidad entre 1 y 50.';return}
+    t.disabled=true;try{await setDoc(doc(fs,'compras','rg'+nuevoToken().slice(0,14)),{usuario:D.darreg,pack:'regalo',anuncios:n,destacado:dest,precio:'0,00 €',estado:'pagado',regalo:true,motivo:mot,creado:Date.now(),revisada:Date.now()});
+      regaloSel=null;const u=usuarios.find(x=>x.id===D.darreg)||{};avisoPantalla(`Listo: ${n} ${n===1?'anuncio':'anuncios'}${dest?(n===1?' destacado':' destacados'):''} de regalo para ${u.nombre||u.email||'el usuario'}.`);pintaAdm()}
+    catch(err){t.disabled=false;if(E)E.textContent='No se pudo regalar: '+errTxt(err)+' (¿has pegado las reglas nuevas en Firebase?)'}return}
   if(D.cpag){await updateDoc(doc(fs,'compras',D.cpag),{estado:'pagado',revisada:Date.now()});return}
-  if(D.canu){if(D.ok!=='1'){D.ok='1';t.textContent='Pulsa otra vez para anular';return}await updateDoc(doc(fs,'compras',D.canu),{estado:'anulada',revisada:Date.now()});return}
+  if(D.canu){if(D.ok!=='1'){D.ok='1';t.textContent='Pulsa otra vez para confirmar';return}await updateDoc(doc(fs,'compras',D.canu),{estado:'anulada',revisada:Date.now()});return}
   if(D.pack){const p=packDe(D.pack),l=linkPack(p.k);if(!l)return;const w=window.open('','_blank');t.disabled=true;
     try{const id='cp'+nuevoToken().slice(0,14);await setDoc(doc(fs,'compras',id),{usuario:yo.uid,pack:p.k,anuncios:p.n,destacado:p.d,precio:precioPack(p.k),estado:'pendiente',creado:Date.now()});
       try{localStorage.setItem('rdPago',id)}catch(x){}const url=conRef(l,id);if(w)w.location.href=url;else location.href=url;}
@@ -979,6 +1038,16 @@ ai.addEventListener('click',async e=>{
   if(a==='ir-registro'){modo='registro';pintaAdm()}
   if(a==='olvido'){const m=$('#uMail').value.trim();if(!m){$('#uErr').textContent='Escribe tu correo arriba y vuelve a pulsar.';return}await sendPasswordResetEmail(auth,m);$('#uErr').textContent='';$('#uOk').textContent='Te hemos enviado un correo para cambiar la contraseña.'}
   if(a==='sinusu'){filtroUsu=null;pintaAdm()}
+  if(a==='noregalo'){regaloSel=null;pintaAdm()}
+  if(a==='gencod'){const L='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(6));$('#kCod').value='RODANDO-'+Array.from(r,b=>L[b%L.length]).join('')}
+  if(a==='crearcod'){const E=$('#aErr'),c=normCod($('#kCod').value),n=+$('#kN').value,max=Math.round(+$('#kMax').value||0),fc=$('#kCad').value;
+    if(c.length<3||c.length>20){E.textContent='El código debe tener entre 3 y 20 letras o números (sin espacios).';return}
+    if(codigos.some(k=>k.id===c)){E.textContent='Ya existe un código con ese nombre.';return}
+    if(!(n>=1&&n<=10)){E.textContent='Elige entre 1 y 10 anuncios.';return}
+    const datos={anuncios:n,destacado:$('#kT').value==='d',max:max>0?max:0,usos:0,activo:true,creado:Date.now()};
+    if(fc){const [y,m,d]=fc.split('-').map(Number);datos.caduca=new Date(y,m-1,d,23,59,59).getTime()}
+    t.disabled=true;try{await setDoc(doc(fs,'codigos',c),datos);avisoPantalla(`Código ${c} creado: ${nAnu(n,datos.destacado)} gratis.`)}catch(err){t.disabled=false;E.textContent='No se pudo crear: '+errTxt(err)+' (¿has pegado las reglas nuevas en Firebase?)'}}
+  if(a==='canjear'){const E=$('#cErr');E.textContent='';t.disabled=true;try{const r=await canjearCodigo($('#cCod').value);avisoPantalla(`¡Código aplicado! Tienes ${r} más.`)}catch(err){t.disabled=false;E.textContent=err.message||errTxt(err)}}
   if(a==='volver'){ed=null;pintaAdm()}
   if(a==='nueva'&&!esAdmin&&cobra()&&(()=>{const sl=saldo();return sl.n+sl.d===0})()){motivoTarifas='Para publicar una caravana necesitas un anuncio disponible. Elige un pack:';vistaTarifas=true;pintaAdm();return}
   if(a==='nueva'){ed={nombre:'',precio:'',plazas:'',telefono:esAdmin?conf.whatsapp:(perfil&&perfil.telefono)||'',comunidad:'',ciudad:'',largo:'',peso:'',descripcion:'',caracteristicas:[],equipamiento:[],fotos:[],ocupados:[],estado:esAdmin?'publicado':'pendiente'};quitadas=[];pintaAdm()}
@@ -1064,11 +1133,12 @@ if(errorConfig){
   onSnapshot(collection(fs,'bloqueos'),s=>{bloqs=s.docs.map(d=>({id:d.id,...d.data()}));pintaLista();if(actual)pintaCalCli()},()=>{});
   onSnapshot(query(collection(fs,'valoraciones'),where('oculta','==',false)),s=>{vals=s.docs.map(d=>({id:d.id,...d.data()}));pintaLista();if(actual)$('#dVal').innerHTML=valTxt(actual)},()=>{});
   onAuthStateChanged(auth,u=>{
-    subs.forEach(f=>f());subs=[];subRes.forEach(f=>f());subRes=[];resCar=null;todasVals=[];yo=u;esAdmin=!!u&&u.email===ADMIN_EMAIL;perfil=null;misCars=[];todos=[];usuarios=[];misRes=[];resPropias=[];datosAll={};misCompras=[];todasCompras=[];misUsos=[];todosUsos=[];vistaTarifas=false;pendientes=0;misResVals={};misValSel={};todasRes=[];contactosAll={};btnCuenta();pintaFormRes();
+    subs.forEach(f=>f());subs=[];subRes.forEach(f=>f());subRes=[];resCar=null;todasVals=[];yo=u;esAdmin=!!u&&u.email===ADMIN_EMAIL;perfil=null;misCars=[];todos=[];usuarios=[];misRes=[];resPropias=[];datosAll={};misCompras=[];todasCompras=[];codigos=[];codSel=null;misUsos=[];todosUsos=[];vistaTarifas=false;pendientes=0;misResVals={};misValSel={};todasRes=[];contactosAll={};btnCuenta();pintaFormRes();
     if(u&&volverAReserva&&!esAdmin){volverAReserva=false;adm.classList.add('hide')}
     if(u&&esAdmin){
       subs.push(onSnapshot(collection(fs,'caravanas'),s=>{todos=s.docs.map(d=>({id:d.id,...d.data()}));repinta();migraTelefonos(todos);migraUsos(todos,todosUsos);mantenCaducidad(todos)},()=>{}));
       subs.push(onSnapshot(collection(fs,'usuarios'),s=>{usuarios=s.docs.map(d=>({id:d.id,...d.data()}));repinta()},()=>{}));
+      subs.push(onSnapshot(collection(fs,'codigos'),s=>{codigos=s.docs.map(d=>({id:d.id,...d.data()}));repinta()},()=>{}));
       subs.push(onSnapshot(collection(fs,'usos'),s=>{todosUsos=s.docs.map(d=>({id:d.id,...d.data()}));migraUsos(todos,todosUsos);repinta()},()=>{}));
       subs.push(onSnapshot(collection(fs,'compras'),s=>{todasCompras=s.docs.map(d=>({id:d.id,...d.data()}));revisaAvisos(eventos());repinta()},()=>{}));
       subs.push(onSnapshot(collection(fs,'datosCliente'),s=>{datosAll={};s.docs.forEach(d=>{datosAll[d.id]=d.data().telefono||''});repinta()},()=>{}));
