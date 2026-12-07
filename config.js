@@ -10,7 +10,7 @@ export const firebaseConfig = {
   projectId: "caravan-rent",
   storageBucket: "caravan-rent.firebasestorage.app",
   messagingSenderId: "919986395859",
-  appId: "1:919986395859:web:6bd4af50130a44fe329226"
+  appId: "1:919986395859:web:88458c269c15393a329226"
 };
 
 export const ADMIN_EMAIL = "rodandoandocaravan@gmail.com"; // tu correo de administradora
